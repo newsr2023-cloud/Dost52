@@ -214,11 +214,20 @@ function openRoom(){
   let html="";
 
   list.forEach(([id,p],index)=>{
-   html+=`<div class="player">
-   ${index+1}. <b>${safeText(p.name)}</b>
-   ${id===uid?" (आप)":""}<br>
-   ${p.ready?"✅ तैयार":"⏳ तैयार नहीं"}
-   </div>`;
+  
+const photo = p.photo && p.photo.startsWith("data:image/")
+ ? p.photo : "";
+
+html+=`<div class="player">
+  <img src="${photo}"
+   style="width:55px;height:55px;border-radius:50%;
+   object-fit:cover;vertical-align:middle;margin:5px;">
+  <br>
+  <b>${safeText(p.name)}</b>
+  ${id===uid?" (आप)":""}<br>
+  ${p.ready?"✅ तैयार":"⏳ तैयार नहीं"}
+</div>`;
+ 
   });
 
   document.getElementById("playerList").innerHTML=html;
