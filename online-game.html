@@ -1,0 +1,453 @@
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>दोस्त 52 ऑनलाइन गेम</title>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<style>
+body{margin:0;background:#104536;color:white;font-family:Arial;text-align:center;padding:10px}
+.box{background:#195747;padding:14px;border-radius:12px;margin:12px auto;max-width:650px}
+button,input,select{padding:12px;margin:5px;border:0;border-radius:8px;font-size:16px}
+button{background:#ffdc69;font-weight:bold}
+.card{background:white;color:#111;border-radius:7px;padding:12px 7px;margin:3px;font-weight:bold;font-size:19px}
+.red{color:#d11}
+.cards{display:flex;flex-wrap:wrap;justify-content:center}
+.player{background:#0c4033;padding:9px;margin:5px;border-radius:8px}
+.hidden{display:none}
+#message{color:#ffe58a;min-height:28px}
+</style>
+</head>
+<body>
+<h2>🃏 दोस्त 52 ऑनलाइन</h2>
+
+<div class="box" id="login">
+<input id="playerName" placeholder="अपना नाम">
+<input id="roomCode" maxlength="6" placeholder="कमरे का कोड">
+<button onclick="connectRoom()">कमरे में जुड़ें</button>
+<p id="status">कनेक्शन हो रहा है...</p>
+</div>
+
+<div class="box hidden" id="lobby">
+<h3>कमरा: <span id="code"></span></h3>
+<div id="members"></div>
+<p id="lobbyMessage"></p>
+<label>कितने राउंड?</label>
+<select id="roundChoice">
+<option>5</option><option>10</option><option>15</option>
+<option>20</option><option>25</option>
+</select>
+<button id="startButton" class="hidden" onclick="startGame()">खेल शुरू करें</button>
+</div>
+
+<div class="box hidden" id="game">
+<h3>राउंड <span id="roundNo">1</span></h3>
+<p>आपका कुल स्कोर: <b id="myScore">0</b></p>
+<div id="players"></div>
+<h3 id="phaseTitle">बोली</h3>
+<p id="message"></p>
+<div id="bidArea"></div>
+<h3>मेज पर पत्ते</h3>
+<div class="cards" id="table"></div>
+<h3>आपके पत्ते</h3>
+<div class="cards" id="hand"></div>
+<div id="roundResult"></div>
+</div>
+
+<script>
+const firebaseConfig={
+ apiKey:"AIzaSyDsgkBlCb1ts6Do5R0enHA1o1gqcPIdBJc",
+ authDomain:"dost52.firebaseapp.com",
+ databaseURL:"https://dost52-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId:"dost52",
+ storageBucket:"dost52.firebasestorage.app",
+ messagingSenderId:"117296258929",
+ appId:"1:117296258929:web:8fb64bfdceaec9a5dba0d"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.database();
+
+const suits=["♠","♥","♦","♣"];
+const values=["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+const power={2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9,10:10,J:11,Q:12,K:13,A:14};
+
+let uid=null,roomId=null,roomRef=null;
+let isHost=false,state=null,myHand=[],hostPrivate=null;
+let moveQueue=Promise.resolve(),botTimer=null;
+let processing=false;
+
+auth.signInAnonymously().then(r=>{
+ uid=r.user.uid;
+ document.getElementById("status").textContent="कनेक्शन सफल है।";
+}).catch(e=>{
+ document.getElementById("status").textContent="कनेक्शन समस्या: "+e.message;
+});
+
+function makeDeck(){
+ let d=[];
+ suits.forEach(s=>values.forEach(v=>d.push({s,v})));
+ for(let i=d.length-1;i>0;i--){
+  let j=Math.floor(Math.random()*(i+1));
+  [d[i],d[j]]=[d[j],d[i]];
+ }
+ return d;
+}
+
+async function connectRoom(){
+ if(!uid){alert("कनेक्शन तैयार होने दें।");return;}
+ let name=document.getElementById("playerName").value.trim();
+ let code=document.getElementById("roomCode").value.trim().toUpperCase();
+ if(!name||code.length!==6){alert("नाम और 6 अक्षरों का कोड लिखें।");return;}
+ roomId=code;
+ roomRef=db.ref("rooms/"+roomId);
+
+ try{
+  let snap=await roomRef.once("value");
+  if(!snap.exists()){alert("कमरा नहीं मिला।");return;}
+  let data=snap.val();
+  if(!data.members||!data.members[uid]){
+   alert("पहले ऑनलाइन कमरे वाले पेज से इस कमरे में जुड़ें।");
+   return;
+  }
+  isHost=data.hostUid===uid;
+  document.getElementById("login").classList.add("hidden");
+  document.getElementById("lobby").classList.remove("hidden");
+  document.getElementById("code").textContent=roomId;
+  if(isHost)document.getElementById("startButton").classList.remove("hidden");
+
+  roomRef.child("members").on("value",s=>{
+   let m=s.val()||{};
+   document.getElementById("members").innerHTML=
+    Object.values(m).map(p=>'<div class="player">'+safe(p.name)+
+    (p.ready?" — तैयार":" — तैयार नहीं")+'</div>').join("");
+   document.getElementById("lobbyMessage").textContent=
+    Object.keys(m).length+" असली खिलाड़ी जुड़े हैं।";
+  });
+
+  roomRef.child("game").on("value",s=>{
+   state=s.val();
+   if(state){
+    document.getElementById("lobby").classList.add("hidden");
+    document.getElementById("game").classList.remove("hidden");
+    render();
+    if(isHost)hostAdvance();
+   }
+  });
+
+  roomRef.child("privateHands/"+uid).on("value",s=>{
+   let v=s.val();
+   if(v){
+    myHand=v.hand||[];
+    if(isHost)hostPrivate=v;
+    render();
+   }
+  });
+
+  if(isHost){
+   roomRef.child("moves").on("value",s=>{
+    let all=s.val()||{};
+    Object.keys(all).forEach(playerId=>{
+     let moves=all[playerId]||{};
+     Object.keys(moves).forEach(moveId=>{
+      moveQueue=moveQueue.then(()=>processMove(playerId,moveId,moves[moveId]));
+     });
+    });
+   });
+  }
+ }catch(e){alert("समस्या: "+e.message);}
+}
+
+function safe(s){
+ return String(s||"").replace(/[&<>"']/g,c=>({
+ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ })[c]);
+}
+
+async function startGame(){
+ if(!isHost)return;
+ let snap=await roomRef.child("members").once("value");
+ let members=snap.val()||{};
+ let ids=Object.keys(members);
+ if(ids.length<2){alert("पहले दूसरा असली खिलाड़ी जोड़ें।");return;}
+ if(ids.length>2){alert("इस शुरुआती संस्करण में 2 असली खिलाड़ी ही जुड़ेंगे।");return;}
+
+ let hostId=state&&state.hostUid?state.hostUid:(await roomRef.child("hostUid").once("value")).val();
+ let humanIds=[hostId,...ids.filter(x=>x!==hostId)];
+ let names=humanIds.map(id=>members[id].name);
+ while(names.length<4)names.push("बॉट "+(names.length-1));
+
+ let total=Number(document.getElementById("roundChoice").value);
+ let scores=[0,0,0,0];
+
+ await dealRound(1,total,humanIds,names,scores);
+}
+
+async function dealRound(round,total,humanIds,names,scores){
+ let deck=makeDeck(),hands=[[],[],[],[]];
+ for(let i=0;i<52;i++)hands[i%4].push(deck[i]);
+ hands.forEach(h=>h.sort((a,b)=>
+  suits.indexOf(a.s)-suits.indexOf(b.s)||power[b.v]-power[a.v]));
+
+ hostPrivate={hand:hands[0],botHands:[hands[2],hands[3]]};
+ await roomRef.child("privateHands/"+humanIds[0]).set(hostPrivate);
+ await roomRef.child("privateHands/"+humanIds[1]).set({hand:hands[1]});
+
+ let leader=(round-1)%4;
+ state={
+  hostUid:uid,
+  humanIds:humanIds,
+  names:names,
+  scores:scores,
+  round:round,
+  totalRounds:total,
+  bids:[null,null,null,null],
+  won:[0,0,0,0],
+  counts:[13,13,13,13],
+  table:[],
+  leader:leader,
+  turn:leader,
+  bidTurn:leader,
+  phase:"bidding",
+  processed:{},
+  result:""
+ };
+ await saveState();
+}
+
+async function saveState(){
+ if(isHost)await roomRef.child("game").set(state);
+}
+
+function botBid(hand){
+ let n=0;
+ hand.forEach(c=>{
+  if(c.s==="♠")n+=c.v==="A"?1.5:c.v==="K"?1.1:c.v==="Q"?.7:.25;
+  else n+=c.v==="A"?.9:c.v==="K"?.5:c.v==="Q"?.2:0;
+ });
+ return Math.max(1,Math.min(13,Math.round(n)));
+}
+
+function legal(hand,table){
+ if(!table.length)return hand.map((c,i)=>i);
+ let suit=table[0].card.s;
+ let same=hand.map((c,i)=>c.s===suit?i:-1).filter(i=>i>=0);
+ return same.length?same:hand.map((c,i)=>i);
+}
+
+function winner(cards){
+ let tr=cards.filter(x=>x.card.s==="♠");
+ let pool=tr.length?tr:cards.filter(x=>x.card.s===cards[0].card.s);
+ pool.sort((a,b)=>power[b.card.v]-power[a.card.v]);
+ return pool[0].player;
+}
+
+function chooseBot(hand,table){
+ let opts=legal(hand,table);
+ if(!table.length){
+  let tr=opts.filter(i=>hand[i].s==="♠");
+  return tr.length?tr.sort((a,b)=>power[hand[b].v]-power[hand[a].v])[0]:
+   opts.sort((a,b)=>power[hand[a].v]-power[hand[b].v])[0];
+ }
+ let best=opts.filter(i=>winner(table.concat([{player:2,card:hand[i]}]))===2);
+ return best.length?best.sort((a,b)=>power[hand[a].v]-power[hand[b].v])[0]:
+  opts.sort((a,b)=>power[hand[a].v]-power[hand[b].v])[0];
+}
+
+async function hostAdvance(){
+ if(!isHost||!state||processing)return;
+ if(botTimer)clearTimeout(botTimer);
+
+ if(state.phase==="bidding"){
+  if(state.bids.every(x=>x!==null)){
+   state.phase="play";
+   state.turn=state.leader;
+   await saveState();
+   hostAdvance();
+   return;
+  }
+  let p=state.bidTurn;
+  if(state.humanIds.includes(p===0?uid:state.humanIds[p])){
+   if(state.humanIds[p]){
+    if(state.humanIds[p]===uid){
+     showBid();
+    }
+    return;
+   }
+  }
+  if(p>=2){
+   botTimer=setTimeout(async()=>{
+    if(state.phase!=="bidding"||state.bids[p]!==null)return;
+    state.bids[p]=botBid(hostPrivate.botHands[p-2]);
+    state.bidTurn=(p+1)%4;
+    await saveState();
+    hostAdvance();
+   },700);
+  }
+  return;
+ }
+
+ if(state.phase==="play"){
+  if(state.turn>=2){
+   botTimer=setTimeout(async()=>{
+    if(state.phase!=="play"||state.turn<2)return;
+    let p=state.turn,hand=hostPrivate.botHands[p-2];
+    let i=chooseBot(hand,state.table);
+    let card=hand.splice(i,1)[0];
+    state.counts[p]--;
+    state.table.push({player:p,card});
+    await saveHostPrivate();
+    await afterCard(p);
+   },800);
+  }
+ }
+}
+
+function showBid(){
+ let area=document.getElementById("bidArea");
+ if(state.phase!=="bidding"||state.humanIds[state.bidTurn]!==uid){
+  area.innerHTML="";return;
+ }
+ area.innerHTML="आपकी बोली चुनें: "+Array.from({length:13},(_,i)=>
+  '<button onclick="sendMove({type:\'bid\',value:'+(i+1)+'})">'+(i+1)+'</button>'
+ ).join("");
+}
+
+async function sendMove(move){
+ if(!state||!roomId)return;
+ let ref=roomRef.child("moves/"+uid).push();
+ await ref.set(move);
+ document.getElementById("message").textContent="आपकी चाल भेज दी गई।";
+}
+
+async function processMove(playerId,moveId,move){
+ if(!isHost||!state||processing)return;
+ if(state.processed&&state.processed[moveId])return;
+ processing=true;
+ try{
+  let seat=state.humanIds.indexOf(playerId);
+  if(seat<0)return;
+  if(state.phase==="bidding"&&move.type==="bid"&&
+     state.bidTurn===seat&&state.bids[seat]===null){
+   let v=Number(move.value);
+   if(v>=1&&v<=13){
+    state.bids[seat]=v;
+    state.bidTurn=(seat+1)%4;
+   }
+  }else if(state.phase==="play"&&move.type==="play"&&state.turn===seat){
+   let card=move.card;
+   if(card&&move.hand&&Array.isArray(move.hand)){
+    state.counts[seat]=move.hand.length;
+    state.table.push({player:seat,card:card});
+    await roomRef.child("privateHands/"+playerId).set({hand:move.hand});
+    if(seat===0)hostPrivate.hand=move.hand;
+    await afterCard(seat);
+   }
+  }
+  state.processed=state.processed||{};
+  state.processed[moveId]=true;
+  await saveState();
+ }catch(e){console.log(e);}
+ finally{processing=false;hostAdvance();}
+}
+
+async function saveHostPrivate(){
+ await roomRef.child("privateHands/"+uid).set(hostPrivate);
+}
+
+async function afterCard(p){
+ if(state.table.length===4){
+  let w=winner(state.table);
+  state.won[w]++;
+  state.turn=w;
+  state.leader=w;
+  state.table=[];
+  if(state.counts.every(x=>x===0)){
+   await finishRound();
+   return;
+  }
+ }else{
+  state.turn=(p+1)%4;
+ }
+ await saveState();
+}
+
+async function finishRound(){
+ for(let i=0;i<4;i++){
+  let b=state.bids[i]||1;
+  state.scores[i]+=state.won[i]>=b?
+   b*10+(state.won[i]-b):-b*10;
+ }
+ if(state.round>=state.totalRounds){
+  state.phase="finished";
+  state.result="खेल समाप्त";
+  await saveState();
+  return;
+ }
+ let next=state.round+1;
+ await dealRound(next,state.totalRounds,state.humanIds,state.names,state.scores);
+}
+
+function render(){
+ if(!state)return;
+ document.getElementById("roundNo").textContent=state.round;
+ let mySeat=state.humanIds.indexOf(uid);
+ document.getElementById("myScore").textContent=
+  mySeat>=0?state.scores[mySeat]:"-";
+ document.getElementById("phaseTitle").textContent=
+  state.phase==="bidding"?"बोली लगाने का समय":
+  state.phase==="play"?"पत्ते खेलने का समय":"खेल समाप्त";
+
+ document.getElementById("players").innerHTML=state.names.map((n,i)=>
+  '<div class="player">'+safe(n)+
+  (state.turn===i&&state.phase==="play"?" — आपकी बारी":"")+
+  '<br>बोली: '+(state.bids[i]||"बाकी")+
+  '<br>जीती बाज़ी: '+state.won[i]+
+  '<br>बचे पत्ते: '+state.counts[i]+'</div>'
+ ).join("");
+
+ document.getElementById("table").innerHTML=state.table.map(x=>
+  '<div><div class="card '+("♥♦".includes(x.card.s)?"red":"")+'">'+
+  x.card.v+x.card.s+'</div><small>'+safe(state.names[x.player])+'</small></div>'
+ ).join("");
+
+ let myTurn=state.phase==="play"&&state.humanIds[mySeat]===uid&&state.turn===mySeat;
+ document.getElementById("hand").innerHTML=myHand.map((c,i)=>
+  '<button class="card '+("♥♦".includes(c.s)?"red":"")+'" '+
+  (myTurn&&legal(myHand,state.table).includes(i)?
+  'onclick="playMyCard('+i+')"':'disabled')+'>'+c.v+c.s+'</button>'
+ ).join("");
+
+ if(state.phase==="bidding"){
+  if(state.humanIds[state.bidTurn]===uid)showBid();
+  else document.getElementById("bidArea").innerHTML="";
+ }else document.getElementById("bidArea").innerHTML="";
+
+ document.getElementById("message").textContent=
+  state.phase==="finished"?"खेल समाप्त! अंतिम स्कोर नीचे देखें।":
+  state.phase==="play"?"पत्ते खेले जा रहे हैं।":
+  "खिलाड़ी अपनी बोली लगा रहे हैं।";
+
+ if(state.phase==="finished"){
+  document.getElementById("roundResult").innerHTML=
+   "<h3>अंतिम स्कोर</h3>"+state.names.map((n,i)=>
+   "<p>"+safe(n)+" : "+state.scores[i]+" अंक</p>").join("");
+ }
+}
+
+async function playMyCard(i){
+ if(!state||state.phase!=="play")return;
+ let mySeat=state.humanIds.indexOf(uid);
+ if(state.turn!==mySeat)return;
+ if(!legal(myHand,state.table).includes(i))return;
+ let hand=myHand.slice();
+ let card=hand.splice(i,1)[0];
+ await sendMove({type:"play",card:card,hand:hand});
+}
+</script>
+</body>
+</html>
