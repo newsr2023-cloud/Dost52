@@ -205,9 +205,7 @@ function openRoom(){
    " | तरीका: "+(settings.mode==="bot"?"बॉट के साथ":"असली खिलाड़ी");
 
   const count=list.length;
-  document.getElementById("startButton").classList.toggle(
- "hidden", !isHost
-);
+  document.getElementById("startButton").classList.remove("hidden");
   document.getElementById("seatInfo").textContent=
    "जुड़े खिलाड़ी: "+count+" / "+settings.totalPlayers;
 
