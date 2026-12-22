@@ -57,6 +57,8 @@ button{background:#ffda68;color:#222;padding:12px 17px;border:0;border-radius:9p
 <div id="playerList"></div>
 <p id="seatInfo"></p>
 <button onclick="readyToggle()" id="readyButton">मैं तैयार हूँ</button>
+ <button id="startButton" class="hidden" onclick="startGame()">खेल शुरू करें</button>
+<p id="gameStatus"></p>
 <button onclick="leaveRoom()">कमरा छोड़ें</button>
 </div>
 
@@ -203,6 +205,9 @@ function openRoom(){
    " | तरीका: "+(settings.mode==="bot"?"बॉट के साथ":"असली खिलाड़ी");
 
   const count=list.length;
+  document.getElementById("startButton").classList.toggle(
+ "hidden", !isHost
+);
   document.getElementById("seatInfo").textContent=
    "जुड़े खिलाड़ी: "+count+" / "+settings.totalPlayers;
 
@@ -243,6 +248,75 @@ async function leaveRoom(){
   document.getElementById("status").textContent="आपने कमरा छोड़ दिया।";
  }catch(e){showError("कमरा छोड़ने में समस्या: "+e.message);}
 }
+ 
+async function startGame(){
+ if(!isHost){
+  alert("केवल कमरा बनाने वाला खिलाड़ी खेल शुरू कर सकता है।");
+  return;
+ }
+
+ const snap=await roomRef.once("value");
+ const data=snap.val();
+ const members=data.members||{};
+ const settings=data.settings||{};
+ const players=Object.entries(members);
+ const total=Number(settings.totalPlayers||4);
+ const mode=settings.mode||"bot";
+
+ if(players.length===0){
+  alert("कम से कम एक खिलाड़ी जरूरी है।");
+  return;
+ }
+
+ if(players.some(([id,p])=>!p.ready)){
+  alert("सभी जुड़े खिलाड़ियों को तैयार होना होगा।");
+  return;
+ }
+
+ if(mode==="real" && players.length!==total){
+  alert("सभी "+total+" खिलाड़ियों के जुड़ने का इंतजार करें।");
+  return;
+ }
+
+ if(players.length>total){
+  alert("खिलाड़ियों की संख्या सीमा से अधिक है।");
+  return;
+ }
+
+ const seats=players.map(([id,p])=>({
+  uid:id,
+  name:p.name,
+  type:"human",
+  score:0
+ }));
+
+ while(seats.length<total){
+  const number=seats.length+1;
+  seats.push({
+   uid:"bot_"+number,
+   name:"बॉट "+number,
+   type:"bot",
+   score:0
+  });
+ }
+
+ try{
+  await roomRef.child("game").set({
+   status:"waiting_for_cards",
+   mode:mode,
+   totalPlayers:total,
+   players:seats,
+   round:1,
+   createdAt:Date.now()
+  });
+
+  document.getElementById("gameStatus").textContent=
+   "खिलाड़ियों की सीटें तैयार हैं। अगला चरण कार्ड बाँटना है।";
+ }catch(e){
+  alert("गेम शुरू करने में समस्या: "+e.message);
+ }
+}
+
 </script>
 </body>
 </html>
