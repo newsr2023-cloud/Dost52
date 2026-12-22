@@ -17,6 +17,47 @@ button{background:#ffda68;color:#222;padding:12px 17px;border:0;border-radius:9p
 .code{font-size:30px;color:#ffdf70;letter-spacing:5px;font-weight:bold}
 .hidden{display:none}
 #status{color:#ffe58a}
+ 
+#tableSeats{
+ display:grid;
+ grid-template-columns:repeat(3,1fr);
+ gap:12px;
+ margin:20px auto;
+ max-width:450px;
+ padding:15px;
+ background:#0b382d;
+ border:4px solid #d6b45b;
+ border-radius:25px;
+}
+
+.seat{
+ background:#195747;
+ border:2px solid #ffda68;
+ border-radius:12px;
+ padding:10px 4px;
+ min-height:100px;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
+}
+
+.seat img{
+ width:55px;
+ height:55px;
+ border-radius:50%;
+ object-fit:cover;
+}
+
+.seat b{
+ margin-top:5px;
+ font-size:14px;
+}
+
+.seat small{
+ margin-top:4px;
+}
+
 </style>
 </head>
 <body>
