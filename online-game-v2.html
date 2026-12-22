@@ -442,6 +442,15 @@ function watchMyCards(){
  });
 }
 
+document.getElementById("playerPhoto").addEventListener("change",function(){
+ const file=this.files[0];
+ if(!file)return;
+
+ const preview=document.getElementById("photoPreview");
+ preview.src=URL.createObjectURL(file);
+ preview.style.display="block";
+});
+
 </script>
 </body>
 </html>
