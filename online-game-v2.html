@@ -1,0 +1,248 @@
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>दोस्त 52 ऑनलाइन</title>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+<style>
+body{margin:0;background:#104536;color:white;font-family:Arial;text-align:center;padding:12px}
+.box{background:#195747;padding:16px;border-radius:14px;margin:14px auto;max-width:500px}
+input,select{padding:12px;width:85%;max-width:300px;border:0;border-radius:8px;margin:7px;font-size:17px}
+button{background:#ffda68;color:#222;padding:12px 17px;border:0;border-radius:9px;font-size:16px;font-weight:bold;margin:7px}
+.player{background:#0c4033;padding:12px;margin:8px;border-radius:9px}
+.code{font-size:30px;color:#ffdf70;letter-spacing:5px;font-weight:bold}
+.hidden{display:none}
+#status{color:#ffe58a}
+</style>
+</head>
+<body>
+<h1>🃏 दोस्त 52 ऑनलाइन</h1>
+
+<div class="box">
+<h3>अपना नाम</h3>
+<input id="playerName" maxlength="18" placeholder="अपना नाम">
+</div>
+
+<div class="box" id="home">
+<h3>खेल का तरीका</h3>
+<select id="mode">
+<option value="bot">बॉट के साथ</option>
+<option value="real">असली खिलाड़ियों के साथ</option>
+</select>
+<h3>खिलाड़ियों की संख्या</h3>
+<select id="totalPlayers">
+<option value="3">3 खिलाड़ी</option>
+<option value="4" selected>4 खिलाड़ी</option>
+<option value="5">5 खिलाड़ी</option>
+<option value="6">6 खिलाड़ी</option>
+</select>
+<button onclick="createRoom()">नया कमरा बनाएँ</button>
+<hr>
+<h3>पुराने कमरे में जुड़ें</h3>
+<input id="roomCode" maxlength="6" placeholder="6 अक्षरों का कोड">
+<br>
+<button onclick="joinRoom()">कमरे में जुड़ें</button>
+</div>
+
+<div class="box hidden" id="room">
+<h2>आपका कमरा</h2>
+<div class="code" id="showCode"></div>
+<button onclick="copyCode()">कोड कॉपी करें</button>
+<p id="roomInfo"></p>
+<h3>खिलाड़ी</h3>
+<div id="playerList"></div>
+<p id="seatInfo"></p>
+<button onclick="readyToggle()" id="readyButton">मैं तैयार हूँ</button>
+<button onclick="leaveRoom()">कमरा छोड़ें</button>
+</div>
+
+<div class="box">
+<p id="status">Firebase से जुड़ रहे हैं...</p>
+</div>
+
+<script>
+const firebaseConfig={
+ apiKey:"AIzaSyDsgkBlCb1ts6Do5R0enHA1o1gqcPIdBJc",
+ authDomain:"dost52.firebaseapp.com",
+ databaseURL:"https://dost52-default-rtdb.asia-southeast1.firebasedatabase.app",
+ projectId:"dost52",
+ storageBucket:"dost52.firebasestorage.app",
+ messagingSenderId:"117296258929",
+ appId:"1:117296258929:web:8fb64bfdceaec9a5dba0d",
+ measurementId:"G-7N078VE42M"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.database();
+
+let uid=null,roomId=null,roomRef=null;
+let myReady=false,isHost=false;
+
+auth.signInAnonymously().then(result=>{
+ uid=result.user.uid;
+ document.getElementById("status").textContent="✅ Firebase कनेक्शन सफल";
+}).catch(e=>{
+ document.getElementById("status").textContent="लॉगिन समस्या: "+e.message;
+});
+
+function nameValue(){
+ return document.getElementById("playerName").value.trim();
+}
+function makeCode(){
+ const chars="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+ let code="";
+ for(let i=0;i<6;i++)code+=chars[Math.floor(Math.random()*chars.length)];
+ return code;
+}
+function showError(message){alert(message);}
+
+async function createRoom(){
+ if(!uid){showError("कनेक्शन तैयार होने दें।");return;}
+ if(!nameValue()){showError("पहले अपना नाम लिखें।");return;}
+
+ const code=makeCode();
+ const total=Number(document.getElementById("totalPlayers").value);
+ const mode=document.getElementById("mode").value;
+ const ref=db.ref("rooms/"+code);
+
+ try{
+  const result=await ref.transaction(current=>{
+   if(current!==null)return;
+   return {
+    hostUid:uid,
+    createdAt:Date.now(),
+    settings:{totalPlayers:total,mode:mode},
+    members:{
+     [uid]:{name:nameValue(),ready:false}
+    }
+   };
+  });
+  if(!result.committed){
+   showError("कमरा नहीं बना। दोबारा कोशिश करें।");
+   return;
+  }
+  roomId=code;
+  isHost=true;
+  openRoom();
+ }catch(e){showError("समस्या: "+e.message);}
+}
+
+async function joinRoom(){
+ if(!uid){showError("कनेक्शन तैयार होने दें।");return;}
+ if(!nameValue()){showError("पहले अपना नाम लिखें।");return;}
+
+ const code=document.getElementById("roomCode").value.trim().toUpperCase();
+ if(code.length!==6){showError("6 अक्षरों का सही कोड डालें।");return;}
+
+ const ref=db.ref("rooms/"+code);
+ try{
+  const snap=await ref.once("value");
+  if(!snap.exists()){showError("कमरा नहीं मिला।");return;}
+
+  const data=snap.val();
+  const members=data.members||{};
+  const total=Number(data.settings?.totalPlayers||4);
+
+  if(members[uid]){
+   roomId=code;
+   isHost=data.hostUid===uid;
+   openRoom();
+   return;
+  }
+  if(Object.keys(members).length>=total){
+   showError("इस कमरे में सभी सीटें भर चुकी हैं।");
+   return;
+  }
+
+  await ref.child("members/"+uid).set({
+   name:nameValue(),ready:false
+  });
+  roomId=code;
+  isHost=false;
+  openRoom();
+ }catch(e){showError("जुड़ने में समस्या: "+e.message);}
+}
+
+function safeText(s){
+ return String(s||"खिलाड़ी").replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",
+  '"':"&quot;","'":"&#39;"
+ })[c]);
+}
+
+function openRoom(){
+ roomRef=db.ref("rooms/"+roomId);
+ document.getElementById("home").classList.add("hidden");
+ document.getElementById("room").classList.remove("hidden");
+ document.getElementById("showCode").textContent=roomId;
+
+ roomRef.on("value",snap=>{
+  const data=snap.val();
+  if(!data)return;
+  const members=data.members||{};
+  const settings=data.settings||{};
+  const list=Object.entries(members);
+  let html="";
+
+  list.forEach(([id,p],index)=>{
+   html+=`<div class="player">
+   ${index+1}. <b>${safeText(p.name)}</b>
+   ${id===uid?" (आप)":""}<br>
+   ${p.ready?"✅ तैयार":"⏳ तैयार नहीं"}
+   </div>`;
+  });
+
+  document.getElementById("playerList").innerHTML=html;
+  document.getElementById("roomInfo").textContent=
+   "कुल सीटें: "+settings.totalPlayers+
+   " | तरीका: "+(settings.mode==="bot"?"बॉट के साथ":"असली खिलाड़ी");
+
+  const count=list.length;
+  document.getElementById("seatInfo").textContent=
+   "जुड़े खिलाड़ी: "+count+" / "+settings.totalPlayers;
+
+  const mine=members[uid];
+  if(mine){
+   myReady=!!mine.ready;
+   document.getElementById("readyButton").textContent=
+    myReady?"तैयार नहीं हूँ":"मैं तैयार हूँ";
+  }
+ });
+}
+
+function readyToggle(){
+ if(!roomRef||!uid)return;
+ const next=!myReady;
+ roomRef.child("members/"+uid+"/ready").set(next)
+ .catch(e=>showError("समस्या: "+e.message));
+}
+
+function copyCode(){
+ if(!roomId)return;
+ if(navigator.clipboard){
+  navigator.clipboard.writeText(roomId)
+  .then(()=>alert("कमरे का कोड कॉपी हो गया।"))
+  .catch(()=>alert("कमरा कोड: "+roomId));
+ }else alert("कमरा कोड: "+roomId);
+}
+
+async function leaveRoom(){
+ if(!roomRef||!uid)return;
+ try{
+  await roomRef.child("members/"+uid).remove();
+  roomRef.off();
+  roomId=null;
+  roomRef=null;
+  document.getElementById("room").classList.add("hidden");
+  document.getElementById("home").classList.remove("hidden");
+  document.getElementById("status").textContent="आपने कमरा छोड़ दिया।";
+ }catch(e){showError("कमरा छोड़ने में समस्या: "+e.message);}
+}
+</script>
+</body>
+</html>
