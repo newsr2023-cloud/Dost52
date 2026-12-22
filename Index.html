@@ -1,1 +1,382 @@
 
+
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>दोस्त 52</title>
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  padding:15px;
+  background:#075b3b;
+  color:white;
+  font-family:Arial,sans-serif;
+  text-align:center
+}
+h1{color:#ffe58a}
+.panel{
+  background:#06452f;
+  border:1px solid #ffffff55;
+  border-radius:14px;
+  padding:15px;
+  margin:12px auto;
+  max-width:600px
+}
+button,select,input{
+  padding:12px;
+  margin:5px;
+  border:0;
+  border-radius:8px;
+  font-size:16px
+}
+button{
+  background:#ffdc70;
+  color:#222;
+  font-weight:bold
+}
+button:disabled{opacity:.4}
+.hidden{display:none}
+.cards{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:center;
+  gap:7px
+}
+.card{
+  background:white;
+  color:#111;
+  width:53px;
+  height:78px;
+  border-radius:7px;
+  font-size:19px;
+  font-weight:bold;
+  box-shadow:0 2px 5px #222
+}
+.red{color:#d11}
+.seat{
+  background:#ffffff18;
+  border-radius:10px;
+  padding:10px;
+  margin:6px
+}
+#message{color:#ffe58a;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>🃏 दोस्त 52</h1>
+<p>अपना खेल, अपने दोस्त</p>
+<div class="panel" id="home">
+  <h2>खेल चुनें</h2>
+  <button onclick="startBot()">बॉट के साथ खेलें</button>
+  <button onclick="showOnline()">असली खिलाड़ियों के साथ</button>
+  <p>खिलाड़ी: 4</p>
+  <p>रंग: ♠ हुकुम सबसे बड़ा</p>
+</div>
+<div class="panel hidden" id="online">
+  <h2>ऑनलाइन खेल</h2>
+  <p>यहाँ आगे रूम बनाने और जुड़ने की सुविधा जुड़ेगी।</p>
+  <button onclick="goHome()">वापस</button>
+</div>
+<div class="panel hidden" id="setup">
+  <h2>बॉट के साथ खेल</h2>
+  <input id="playerName" value="खिलाड़ी 1" placeholder="अपना नाम">
+  <p>कितने राउंड?</p>
+  <select id="roundChoice">
+    <option>5</option>
+    <option>10</option>
+    <option>15</option>
+    <option>20</option>
+    <option>25</option>
+  </select>
+  <br>
+  <button onclick="beginGame()">खेल शुरू करें</button>
+  <button onclick="goHome()">वापस</button>
+</div>
+<div class="panel hidden" id="game">
+  <h2>राउंड <span id="roundNo">1</span></h2>
+  <div id="players"></div>
+  <h3 id="message">पत्ते बाँटे जा रहे हैं</h3>
+  <div id="bidding"></div>
+  <h3>खेली गई बाज़ी</h3>
+  <div id="table" class="cards"></div>
+  <h3>आपके पत्ते</h3>
+  <div id="hand" class="cards"></div>
+  <p>आपका स्कोर: <span id="myScore">0</span></p>
+</div>
+<div class="panel hidden" id="result">
+  <h2>अंतिम परिणाम</h2>
+  <div id="finalScores"></div>
+  <button onclick="goHome()">मुख्य पेज</button>
+</div>
+<script>
+const suits=["♠","♥","♦","♣"];
+const ranks=["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+let players=[],deck=[],hands=[],bids=[],scores=[],won=[];
+let table=[],round=1,totalRounds=5,turn=0,leader=0;
+let phase="setup",busy=false;
+function show(id){
+ document.querySelectorAll(".panel").forEach(x=>x.classList.add("hidden"));
+ document.getElementById(id).classList.remove("hidden");
+}
+function goHome(){show("home")}
+function showOnline(){show("online")}
+function makeDeck(){
+ let d=[];
+ suits.forEach(s=>ranks.forEach((r,i)=>{
+  d.push({suit:s,rank:r,value:i+2});
+ }));
+ return d;
+}
+function shuffle(d){
+ for(let i=d.length-1;i>0;i--){
+  let j=Math.floor(Math.random()*(i+1));
+  [d[i],d[j]]=[d[j],d[i]];
+ }
+ return d;
+}
+function startBot(){show("setup")}
+function beginGame(){
+ totalRounds=Number(document.getElementById("roundChoice").value);
+ players=[
+  document.getElementById("playerName").value||"खिलाड़ी 1",
+  "बॉट 2","बॉट 3","बॉट 4"
+ ];
+ scores=[0,0,0,0];
+ round=1;
+ show("game");
+ newRound();
+}
+function newRound(){
+ deck=shuffle(makeDeck());
+ hands=[[],[],[],[]];
+ bids=[0,0,0,0];
+ won=[0,0,0,0];
+ table=[];
+ for(let i=0;i<52;i++)hands[i%4].push(deck[i]);
+ hands.forEach(h=>h.sort((a,b)=>a.value-b.value));
+ leader=(round-1)%4;
+ turn=leader;
+ phase="bidding";
+ document.getElementById("roundNo").textContent=round;
+ document.getElementById("message").textContent="सब खिलाड़ी अपनी बोली लगाएंगे";
+ render();
+}
+
+function botBid(i){
+ let h=hands[i];
+ let count=h.filter(c=>c.value>=13).length;
+ count+=Math.floor(h.filter(c=>c.suit==="♠").length/2);
+ return Math.max(1,Math.min(13,count));
+}
+function nextBid(){
+ if(bids.every(x=>x>0)){
+  phase="play";
+  turn=leader;
+  render();
+  playTurn();
+  return;
+ }
+ if(bids[turn]!==0){
+  turn=(turn+1)%4;
+  nextBid();
+  return;
+ }
+ if(turn===0){
+  render();
+  document.getElementById("bidding").innerHTML=
+  '<p>अपनी बोली चुनें</p>'+
+  '<select id="myBid">'+
+  Array.from({length:13},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+'</option>').join("")+
+  '</select><button onclick="submitBid()">बोली लगाएँ</button>';
+ }else{
+  bids[turn]=botBid(turn);
+  render();
+  turn=(turn+1)%4;
+  setTimeout(nextBid,500);
+ }
+}
+function submitBid(){
+ let v=Number(document.getElementById("myBid").value);
+ if(v<1||v>13)return;
+ bids[0]=v;
+ turn=1;
+ document.getElementById("bidding").innerHTML="";
+ nextBid();
+}
+function render(){
+ document.getElementById("roundNo").textContent=round;
+ document.getElementById("myScore").textContent=scores[0];
+ document.getElementById("players").innerHTML=players.map((p,i)=>
+ '<div class="seat">'+p+
+ ' | बोली: '+(bids[i]||"-")+
+ ' | बाज़ी: '+won[i]+'</div>'
+ ).join("");
+ document.getElementById("table").innerHTML=table.map(x=>
+ '<div class="card '+("♥♦".includes(x.card.suit)?"red":"")+'">'+
+ x.card.rank+x.card.suit+
+ '<small style="display:block;font-size:10px">'+players[x.player]+'</small></div>'
+ ).join("");
+ document.getElementById("hand").innerHTML="";
+ if(phase==="play"&&turn===0&&!busy){
+  hands[0].forEach((c,i)=>{
+   let b=document.createElement("button");
+   b.className="card "+("♥♦".includes(c.suit)?"red":"");
+   b.textContent=c.rank+c.suit;
+   b.onclick=()=>humanPlay(i);
+   document.getElementById("hand").appendChild(b);
+  });
+ }
+}
+function legalCards(i){
+ let h=hands[i];
+ if(table.length===0)return h.map((c,n)=>n);
+ let suit=table[0].card.suit;
+ let matching=h.map((c,n)=>c.suit===suit?n:-1).filter(n=>n>=0);
+ return matching.length?matching:h.map((c,n)=>n);
+}
+function cardPower(c){
+ return c.value;
+}
+function getWinner(){
+ let lead=table[0].card.suit;
+ let trumps=table.filter(x=>x.card.suit==="♠");
+ let candidates=trumps.length?trumps:table.filter(x=>x.card.suit===lead);
+ candidates.sort((a,b)=>cardPower(b.card)-cardPower(a.card));
+ return candidates[0].player;
+}
+function humanPlay(index){
+ if(phase!=="play"||turn!==0||busy)return;
+ let allowed=legalCards(0);
+ if(!allowed.includes(index)){
+  alert("जिस रंग का पहला पत्ता चला है, वही रंग हो तो वही चलना जरूरी है।");
+  return;
+ }
+ playCard(0,index);
+}
+function botChoose(i){
+ let allowed=legalCards(i);
+ let best=allowed[0];
+ let lead=table.length?table[0].card.suit:null;
+ let options=allowed.map(n=>({n,c:hands[i][n]}));
+ if(table.length){
+  let currentWinner=getWinner();
+  let winningCard=table.find(x=>x.player===currentWinner).card;
+  let winningSuit=winningCard.suit;
+  let winningValue=winningCard.value;
+  let better=options.filter(x=>
+   (x.c.suit==="♠"&&winningSuit!=="♠")||
+   (x.c.suit===winningSuit&&x.c.value>winningValue)
+  );
+  if(better.length){
+   best=better.sort((a,b)=>a.c.value-b.c.value)[0].n;
+  }else{
+   best=options.sort((a,b)=>a.c.value-b.c.value)[0].n;
+  }
+ }else{
+  let trump=options.filter(x=>x.c.suit==="♠");
+  best=(trump.length?
+   trump.sort((a,b)=>b.c.value-a.c.value):
+   options.sort((a,b)=>a.c.value-b.c.value))[0].n;
+ }
+ return best;
+}
+function playCard(player,index){
+ let card=hands[player].splice(index,1)[0];
+ table.push({player,card});
+ turn=(player+1)%4;
+ render();
+ if(table.length===4){
+  busy=true;
+  document.getElementById("message").textContent="बाज़ी का फैसला हो रहा है...";
+  setTimeout(finishTrick,1000);
+ }else{
+  playTurn();
+ }
+}
+function playTurn(){
+ if(phase!=="play"||busy)return;
+ if(turn===0){
+  document.getElementById("message").textContent="आपकी बारी है। एक पत्ता चलें।";
+  render();
+ }else{
+  document.getElementById("message").textContent=players[turn]+" पत्ता चल रहा है...";
+  setTimeout(()=>{
+   if(phase!=="play"||busy)return;
+   playCard(turn,botChoose(turn));
+  },700);
+ }
+}
+function finishTrick(){
+ let winner=getWinner();
+ won[winner]++;
+ leader=winner;
+ turn=winner;
+ table=[];
+ busy=false;
+ document.getElementById("message").textContent=
+ players[winner]+" ने बाज़ी जीती!";
+ render();
+ if(hands.every(h=>h.length===0)){
+  setTimeout(finishRound,900);
+ }else{
+  setTimeout(playTurn,900);
+ }
+}
+function finishRound(){
+ for(let i=0;i<4;i++){
+  if(won[i]>=bids[i]){
+   scores[i]+=bids[i]*10+(won[i]-bids[i]);
+  }else{
+   scores[i]-=bids[i]*10;
+  }
+ }
+ if(round>=totalRounds){
+  phase="result";
+  show("result");
+  let order=players.map((p,i)=>({p,s:scores[i]}))
+   .sort((a,b)=>b.s-a.s);
+  document.getElementById("finalScores").innerHTML=
+   order.map((x,i)=>
+    '<div class="seat">'+(i+1)+'. '+x.p+
+    ' — '+x.s+' अंक</div>'
+   ).join("");
+ }else{
+  round++;
+  document.getElementById("message").textContent="अगला राउंड शुरू हो रहा है";
+  setTimeout(newRound,1200);
+ }
+}
+
+function newRound(){
+ deck=shuffle(makeDeck());
+ hands=[[],[],[],[]];
+ bids=[0,0,0,0];
+ won=[0,0,0,0];
+ table=[];
+ for(let i=0;i<52;i++)hands[i%4].push(deck[i]);
+ hands.forEach(h=>h.sort((a,b)=>a.value-b.value));
+ leader=(round-1)%4;
+ turn=leader;
+ phase="bidding";
+ busy=false;
+ document.getElementById("roundNo").textContent=round;
+ document.getElementById("message").textContent="सब खिलाड़ी बोली लगाएंगे";
+ render();
+ nextBid();
+}
+function submitBid(){
+ let v=Number(document.getElementById("myBid").value);
+ if(v<1||v>13)return;
+ bids[0]=v;
+ document.getElementById("bidding").innerHTML="";
+ turn=(turn+1)%4;
+ nextBid();
+}
+
+
+</script>
+</body>
+</html>
