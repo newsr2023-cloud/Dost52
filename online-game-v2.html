@@ -137,8 +137,12 @@ async function createRoom(){
     createdAt:Date.now(),
     settings:{totalPlayers:total,mode:mode},
     members:{
-     [uid]:{name:nameValue(),ready:false}
-    }
+ [uid]:{
+  name:nameValue(),
+  photo:selectedPhotoData,
+  ready:false
+ }
+}
    };
   });
   if(!result.committed){
@@ -179,7 +183,7 @@ async function joinRoom(){
   }
 
   await ref.child("members/"+uid).set({
-   name:nameValue(),ready:false
+   name:nameValue(),photo:selectedPhotoData,ready:false
   });
   roomId=code;
   isHost=false;
