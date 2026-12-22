@@ -318,6 +318,82 @@ async function startGame(){
  }
 }
 
+function makeDeck(){
+ const suits=["♠","♥","♦","♣"];
+ const ranks=["2","3","4","5","6","7","8","9","10","J","Q","K","A"];
+ let deck=[];
+
+ suits.forEach(suit=>{
+  ranks.forEach(rank=>{
+   deck.push({suit,rank,id:suit+rank});
+  });
+ });
+
+ return deck;
+}
+
+function shuffleDeck(deck){
+ for(let i=deck.length-1;i>0;i--){
+  const j=Math.floor(Math.random()*(i+1));
+  [deck[i],deck[j]]=[deck[j],deck[i]];
+ }
+ return deck;
+}
+
+async function dealCards(){
+ if(!isHost){
+  alert("केवल होस्ट पत्ते बाँट सकता है।");
+  return;
+ }
+
+ const snap=await roomRef.once("value");
+ const data=snap.val();
+ const game=data.game;
+ if(!game || !game.players){
+  alert("पहले खिलाड़ियों की सीटें तैयार करें।");
+  return;
+ }
+
+ const players=game.players;
+ const total=players.length;
+ const cardsPerPlayer=Math.floor(52/total);
+ const deck=shuffleDeck(makeDeck());
+
+ const hands={};
+ players.forEach((player,index)=>{
+  hands[index]=deck.slice(
+   index*cardsPerPlayer,
+   (index+1)*cardsPerPlayer
+  );
+ });
+
+ const leftover=deck.slice(total*cardsPerPlayer);
+
+ try{
+  const updates={};
+  updates["game/status"]="cards_dealt";
+  updates["game/cardsPerPlayer"]=cardsPerPlayer;
+  updates["game/leftover"]=leftover;
+  updates["game/round"]=1;
+
+  await roomRef.update(updates);
+
+  for(let i=0;i<players.length;i++){
+   const player=players[i];
+   if(player.type==="human"){
+    await db.ref(
+     "privateHands/"+roomId+"/"+player.uid
+    ).set(hands[i]);
+   }
+  }
+
+  document.getElementById("gameStatus").textContent=
+   "पत्ते बाँट दिए गए! हर खिलाड़ी को "+cardsPerPlayer+" पत्ते मिले।";
+ }catch(e){
+  alert("पत्ते बाँटने में समस्या: "+e.message);
+ }
+}
+
 </script>
 </body>
 </html>
