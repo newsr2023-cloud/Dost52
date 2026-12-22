@@ -192,6 +192,7 @@ function safeText(s){
 
 function openRoom(){
  roomRef=db.ref("rooms/"+roomId);
+ watchMyCards();
  document.getElementById("home").classList.add("hidden");
  document.getElementById("room").classList.remove("hidden");
  document.getElementById("showCode").textContent=roomId;
@@ -402,6 +403,39 @@ async function dealCards(){
  }catch(e){
   alert("पत्ते बाँटने में समस्या: "+e.message);
  }
+}
+
+function watchMyCards(){
+ const handRef=db.ref("privateHands/"+roomId+"/"+uid);
+ handRef.on("value",snap=>{
+  const cards=snap.val();
+
+  if(!Array.isArray(cards)) return;
+
+  document.getElementById("gameArea").classList.remove("hidden");
+
+  document.getElementById("myHand").innerHTML=
+   cards.map(card=>{
+    const red=card.suit==="♥" || card.suit==="♦";
+    return `<span style="
+      display:inline-block;
+      background:white;
+      color:${red?"red":"black"};
+      padding:10px;
+      margin:4px;
+      border-radius:8px;
+      font-weight:bold;
+      font-size:18px;">
+      ${card.rank}${card.suit}
+    </span>`;
+   }).join("");
+ });
+
+ roomRef.child("game/leftover").on("value",snap=>{
+  const cards=snap.val()||[];
+  document.getElementById("leftoverCards").textContent=
+   cards.map(card=>card.rank+card.suit).join("  ");
+ });
 }
 
 </script>
